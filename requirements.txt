@@ -1,0 +1,6 @@
+# Dépendances Python de l'application Court-Circuit (v0).
+# Installation :  pip install -r requirements.txt
+Flask>=3.0            # micro-framework web (routes, templates Jinja, sessions)
+openpyxl>=3.1         # lecture/écriture des fichiers .xlsx (import/export)
+argon2-cffi>=23.1     # hachage des mots de passe (recommandé par la spec)
+# SQLite : inclus dans la bibliothèque standard Python (module sqlite3), rien à installer.

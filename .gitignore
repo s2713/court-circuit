@@ -1,0 +1,14 @@
+# Base de données générée (source de vérité runtime, pas versionnée)
+courtcircuit.db
+courtcircuit.db-journal
+courtcircuit.db-wal
+courtcircuit.db-shm
+
+# Sauvegardes / fichiers temporaires
+*.bak.xlsx
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

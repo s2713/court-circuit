@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block title %}Réglages — Court-Circuit{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Réglages généraux</h1>
+  <form method="post">
+
+    <fieldset>
+      <legend>Commandes</legend>
+      <label>Délai de préavis avant clôture après changement de prix (heures)</label>
+      <input type="number" name="delai_preavis_h" min="0"
+             value="{{ r['delai_preavis_h'] if r['delai_preavis_h'] is not none else 24 }}">
+      <label>Répartition des frais de port</label>
+      <select name="repartition_port">
+        {% for v, lbl in [('prorata','Au prorata du montant'),('egal','À parts égales'),('aucun','Ignorer le port')] %}
+          <option value="{{ v }}" {% if r['repartition_port']==v %}selected{% endif %}>{{ lbl }}</option>
+        {% endfor %}
+      </select>
+    </fieldset>
+
+    <fieldset>
+      <legend>Conservation des données</legend>
+      <label><input type="checkbox" name="purge_auto_active" {% if r['purge_auto_active'] %}checked{% endif %}>
+        Purge automatique des agrégats</label>
+      <label>Ancienneté avant purge (jours)</label>
+      <input type="number" name="purge_anciennete_jours" min="0"
+             value="{{ r['purge_anciennete_jours'] if r['purge_anciennete_jours'] is not none else '' }}">
+    </fieldset>
+
+    <fieldset>
+      <legend>Envoi d'e-mails (SMTP)</legend>
+      <div class="row2">
+        <div><label>Hôte</label><input type="text" name="smtp_hote" value="{{ r['smtp_hote'] or '' }}"></div>
+        <div><label>Port</label><input type="number" name="smtp_port"
+               value="{{ r['smtp_port'] if r['smtp_port'] is not none else '' }}"></div>
+      </div>
+      <div class="row2">
+        <div><label>Utilisateur</label><input type="text" name="smtp_user" value="{{ r['smtp_user'] or '' }}"></div>
+        <div><label>Mot de passe</label><input type="password" name="smtp_motdepasse" value="{{ r['smtp_motdepasse'] or '' }}"></div>
+      </div>
+      <label>Adresse expéditeur (From)</label>
+      <input type="text" name="smtp_from" value="{{ r['smtp_from'] or '' }}">
+    </fieldset>
+
+    <fieldset>
+      <legend>Identité</legend>
+      <label>Nom affiché</label>
+      <input type="text" name="branding_nom" value="{{ r['branding_nom'] or '' }}">
+      <label>Email de contact</label>
+      <input type="text" name="contact_email" value="{{ r['contact_email'] or '' }}">
+      <label>Mentions légales / RGPD</label>
+      <textarea name="mentions_legales">{{ r['mentions_legales'] or '' }}</textarea>
+    </fieldset>
+
+    <p><button type="submit">Enregistrer</button></p>
+  </form>
+</div>
+{% endblock %}

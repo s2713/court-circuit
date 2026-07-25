@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}Premier lancement — Court-Circuit{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Premier lancement</h1>
+  <p class="muted">Créez le compte <strong>superviseur</strong>. Ce compte ne peut pas
+  commander ; il peut tout administrer. L'<strong>email de secours est obligatoire</strong>
+  (récupération d'accès).</p>
+  <form method="post">
+    <label>Email principal</label>
+    <input type="email" name="email" required autofocus>
+    <label>Email de secours (obligatoire)</label>
+    <input type="email" name="email_secours" required>
+    <label>Mot de passe (10 caractères minimum)</label>
+    <input type="password" name="mot_de_passe" required>
+    <label>Confirmer le mot de passe</label>
+    <input type="password" name="mot_de_passe2" required>
+    <p><button type="submit">Créer le superviseur</button></p>
+  </form>
+  <p class="muted">Ensuite : configurez le <strong>SMTP</strong> dans les réglages, et créez
+  au plus vite un compte <strong>administrateur</strong> (second accès privilégié, en cas de
+  perte des identifiants du superviseur).</p>
+</div>
+{% endblock %}

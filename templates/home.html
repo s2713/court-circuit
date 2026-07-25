@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Accueil — Court-Circuit{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Bienvenue</h1>
+  <p>Connecté en tant que <strong>{{ user['email'] }}</strong>
+    {% if user['is_superviseur'] %}(superviseur){% elif user['is_admin'] %}(administrateur){% endif %}.</p>
+  <p class="muted">{{ nb_producteurs }} producteur(s) en base.</p>
+  {% if user['is_admin'] or user['is_superviseur'] %}
+    <p><a href="{{ url_for('reglages.reglages') }}">→ Réglages généraux</a></p>
+  {% endif %}
+</div>
+<div class="card">
+  <p class="muted">Prochaines briques : comptes utilisateurs &amp; liens par email, producteurs/produits,
+  paniers, tournées + carte, clôtures.</p>
+</div>
+{% endblock %}

@@ -1,0 +1,195 @@
+-- Court-Circuit — schéma de la base de données (v0, à valider)
+-- Cible : SQLite (portable vers PostgreSQL). Reflète docs/commandes.md.
+-- Conventions : montants en centimes d'euro (INTEGER) pour éviter les flottants ;
+-- dates/heures en TEXT ISO-8601 UTC ; booléens en INTEGER 0/1.
+
+PRAGMA foreign_keys = ON;
+
+-- ─────────────────────────────────────────────────────────────
+-- Réglages généraux (une seule ligne, id=1)
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE reglages (
+  id                     INTEGER PRIMARY KEY CHECK (id = 1),
+  delai_preavis_h        INTEGER NOT NULL DEFAULT 24,   -- préavis mini avant clôture après changement de prix
+  purge_auto_active      INTEGER NOT NULL DEFAULT 0,
+  purge_anciennete_jours INTEGER,                       -- si purge auto : ancienneté (NULL = inactif)
+  repartition_port       TEXT NOT NULL DEFAULT 'prorata' CHECK (repartition_port IN ('prorata','egal','aucun')),
+  smtp_hote              TEXT,
+  smtp_port              INTEGER,
+  smtp_user              TEXT,
+  smtp_motdepasse        TEXT,     -- à chiffrer au repos côté application
+  smtp_from              TEXT,
+  branding_nom           TEXT,
+  contact_email          TEXT,
+  mentions_legales       TEXT
+);
+
+-- ─────────────────────────────────────────────────────────────
+-- Utilisateurs & rôles
+-- Rôles : superviseur (unique) > admin > gestionnaire (relation) > utilisateur
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE utilisateur (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  email          TEXT NOT NULL UNIQUE,
+  email_secours  TEXT,                       -- obligatoire pour le superviseur (contrôlé applicativement)
+  telephone      TEXT,
+  nom_affiche    TEXT,
+  mot_de_passe   TEXT,                       -- hash argon2/bcrypt ; NULL = pas encore défini
+  is_superviseur INTEGER NOT NULL DEFAULT 0, -- au plus un seul (index unique partiel ci-dessous)
+  is_admin       INTEGER NOT NULL DEFAULT 0, -- admin = prérogatives superviseur mais peut commander
+  peut_commander INTEGER NOT NULL DEFAULT 1, -- le superviseur ne peut pas commander
+  cree_le        TEXT NOT NULL DEFAULT (datetime('now')),
+  desactive      INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX ux_un_seul_superviseur ON utilisateur (is_superviseur) WHERE is_superviseur = 1;
+
+-- Jetons de création / réinitialisation de mot de passe (usage unique, 24 h)
+CREATE TABLE jeton_motdepasse (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  utilisateur_id INTEGER NOT NULL REFERENCES utilisateur(id) ON DELETE CASCADE,
+  jeton_hash     TEXT NOT NULL UNIQUE,       -- on stocke le hash du jeton, pas le jeton en clair
+  cree_le        TEXT NOT NULL DEFAULT (datetime('now')),
+  expire_le      TEXT NOT NULL,
+  utilise_le     TEXT
+);
+
+-- Gestionnaire : relation « utilisateur est gestionnaire de <tournée|producteur> »
+CREATE TABLE gestionnaire (
+  utilisateur_id INTEGER NOT NULL REFERENCES utilisateur(id) ON DELETE CASCADE,
+  cible_type     TEXT NOT NULL CHECK (cible_type IN ('tournee','producteur')),
+  cible_id       INTEGER NOT NULL,
+  cree_le        TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (utilisateur_id, cible_type, cible_id)
+);
+
+-- ─────────────────────────────────────────────────────────────
+-- Producteurs & produits  (base unique partagée avec la cartographie)
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE producteur (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  nom           TEXT NOT NULL,
+  ville         TEXT,
+  departement   TEXT,
+  adresse       TEXT,
+  lat           REAL,
+  lng           REAL,
+  approx_geo    INTEGER NOT NULL DEFAULT 0,  -- coordonnées approximatives (centrées commune)
+  bio           TEXT CHECK (bio IN ('oui','non','En partie','') OR bio IS NULL),
+  site_web      TEXT,
+  courriel      TEXT,
+  telephone     TEXT,
+  categories    TEXT,                         -- liste « ; » (icônes carto) ; sinon dérivée du texte produits
+  produits_desc TEXT,                          -- résumé libre des produits (colonne « Produits » du xlsx, pour la carto/popups)
+  seuil_min_cts INTEGER NOT NULL DEFAULT 0,   -- minimum de commande, en centimes € (0 = pas de minimum)
+  franco_cts    INTEGER,                       -- seuil de port offert (NULL = pas de franco)
+  frais_port_cts INTEGER,                      -- frais de port fixes (NULL = pas de port)
+  actif         INTEGER NOT NULL DEFAULT 1,
+  cree_le       TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE produit (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  producteur_id      INTEGER NOT NULL REFERENCES producteur(id) ON DELETE CASCADE,
+  nom                TEXT NOT NULL,
+  description         TEXT,
+  unite              TEXT,                     -- kg, pièce, botte, litre, lot…
+  conditionnement    TEXT,                     -- ex. « caisse de 6 » (optionnel)
+  prix_unitaire_cts  INTEGER NOT NULL DEFAULT 0, -- prix estimé (centimes €)
+  pas_quantite       REAL NOT NULL DEFAULT 1,
+  disponible         INTEGER NOT NULL DEFAULT 1,
+  stock_max          REAL,                     -- champ présent, non contraignant en v0
+  prix_modifie_le    TEXT,                     -- horodatage du dernier changement de prix (règle de préavis)
+  cree_le            TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX ix_produit_producteur ON produit(producteur_id);
+
+-- ─────────────────────────────────────────────────────────────
+-- Tournées (= circuits cartographiques)
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE tournee (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  nom                TEXT NOT NULL,
+  couleur            TEXT,                     -- code couleur = couleur du circuit sur la carte
+  statut             TEXT NOT NULL DEFAULT 'brouillon'
+                       CHECK (statut IN ('brouillon','ouverte','close')),
+  date_distribution  TEXT,
+  date_cloture       TEXT,
+  recurrence_type    TEXT NOT NULL DEFAULT 'unique'
+                       CHECK (recurrence_type IN ('unique','hebdo','mensuel','trimestriel','annuel')),
+  recurrence_ancrage TEXT,                     -- ex. « mercredi », « 1er samedi », moment indicatif
+  itineraire_geojson TEXT,                     -- géométrie routière calculée (réutilise le moteur carto)
+  distance_m         INTEGER,
+  duree_s            INTEGER,
+  notif_prix_le      TEXT,                     -- dernière notif de changement de prix envoyée aux concernés
+  cree_par           INTEGER REFERENCES utilisateur(id),
+  cree_le            TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Producteurs desservis par une tournée, dans l'ordre du circuit
+CREATE TABLE tournee_producteur (
+  tournee_id     INTEGER NOT NULL REFERENCES tournee(id) ON DELETE CASCADE,
+  producteur_id  INTEGER NOT NULL REFERENCES producteur(id) ON DELETE CASCADE,
+  ordre          INTEGER,                      -- position de l'arrêt
+  PRIMARY KEY (tournee_id, producteur_id)
+);
+
+-- ─────────────────────────────────────────────────────────────
+-- Paniers & lignes  (un seul panier par utilisateur × producteur)
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE panier (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  utilisateur_id INTEGER NOT NULL REFERENCES utilisateur(id) ON DELETE CASCADE,
+  producteur_id  INTEGER NOT NULL REFERENCES producteur(id) ON DELETE CASCADE,
+  tournee_id     INTEGER REFERENCES tournee(id) ON DELETE SET NULL,  -- NULL = « en attente »
+  statut         TEXT NOT NULL DEFAULT 'en_attente'
+                   CHECK (statut IN ('en_attente','rattache','cloture')),
+  cree_le        TEXT NOT NULL DEFAULT (datetime('now')),
+  maj_le         TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (utilisateur_id, producteur_id)       -- un seul panier par (utilisateur, producteur)
+);
+CREATE INDEX ix_panier_tournee ON panier(tournee_id);
+
+CREATE TABLE ligne_panier (
+  id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+  panier_id           INTEGER NOT NULL REFERENCES panier(id) ON DELETE CASCADE,
+  produit_id          INTEGER NOT NULL REFERENCES produit(id) ON DELETE CASCADE,
+  quantite            REAL NOT NULL,
+  prix_unitaire_vu_cts INTEGER,                -- prix affiché à l'utilisateur (détection de changement)
+  UNIQUE (panier_id, produit_id)
+);
+
+-- ─────────────────────────────────────────────────────────────
+-- Agrégats conservés après clôture (anonymes ; les commandes ne sont pas conservées)
+-- Granularité : tournée × producteur × produit
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE agregat_cloture (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  tournee_id         INTEGER,                  -- pas de FK (la tournée peut être purgée)
+  tournee_nom        TEXT,
+  date_cloture       TEXT,
+  producteur_id      INTEGER,
+  producteur_nom     TEXT,
+  produit_nom        TEXT,
+  unite              TEXT,
+  quantite_totale    REAL,
+  montant_estime_cts INTEGER,
+  nb_utilisateurs    INTEGER,
+  cree_le            TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX ix_agregat_date ON agregat_cloture(date_cloture);
+
+-- ─────────────────────────────────────────────────────────────
+-- Journal d'e-mails (traçabilité des envois : notifications, liens, groupés)
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE email_log (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  destinataire   TEXT,
+  sujet          TEXT,
+  type           TEXT,     -- creation_mdp | reset_mdp | modif_commande | changement_prix | detachement | cloture | groupe | ...
+  contexte_id    INTEGER,  -- ex. tournee_id ou producteur_id selon le type
+  envoye_le      TEXT NOT NULL DEFAULT (datetime('now')),
+  statut         TEXT      -- envoye | echec
+);
+
+-- NB v0 : le paiement, l'ajout de producteur depuis le site et les statistiques
+-- (section « Perspectives ») ne sont pas modélisés ici.

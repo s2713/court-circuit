@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Connexion — Court-Circuit{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Connexion</h1>
+  <form method="post">
+    <label>Email</label>
+    <input type="email" name="email" required autofocus>
+    <label>Mot de passe</label>
+    <input type="password" name="mot_de_passe" required>
+    <p><button type="submit">Se connecter</button></p>
+  </form>
+  <p class="muted">Pas encore de mot de passe / mot de passe perdu : un lien de création
+  vous sera envoyé par email (à venir — nécessite la configuration SMTP).</p>
+</div>
+{% endblock %}
